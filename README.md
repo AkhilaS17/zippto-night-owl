@@ -25,5 +25,21 @@ py -3.12 -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-The project has only completed Stage 0 (setup). Analysis and the dashboard
-will be added in their respective approved stages.
+Stages 0–2 are complete: the raw files have been profiled, cleaned, and checked.
+The cleaned delivered-order table is written to
+`data/processed/orders_clean.parquet` and the audit is written to
+`reports/data_quality.md`. Processed data is regenerated locally from the
+unchanged raw inputs.
+
+## Rebuild and verify Stage 2
+
+From the project root in PowerShell:
+
+```powershell
+python src\profile_raw.py
+python src\cleaning.py
+python -m pytest tests\test_cleaning.py -q
+```
+
+The cleaning script refuses conflicting duplicate order rows, unknown cities,
+orphan refunds, and invalid timestamp/status values.

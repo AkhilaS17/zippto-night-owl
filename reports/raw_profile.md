@@ -52,26 +52,26 @@ For CSVs, pandas types are inferred on read; null counts are reported without dr
 - **Rows / columns:** 42,000 / 3
 - **Exact repeated rows:** 0 extra rows
 - **Suspicious values / observations:**
-  - signup_date formats: DD-MM-YYYY: 42,000
+  - signup_date formats: YYYY-MM-DD: 42,000
 
 | Column | Inferred pandas type | Nulls | Distinct non-null | Distinct values / examples |
 |---|---:|---:|---:|---|
 | customer_id | str | 0 | 42,000 | C000000, C000001, C000002, …, C041998, C041999 |
 | city | str | 0 | 4 | Bengaluru, Mumbai, Gurugram, Hyderabad |
-| signup_date | str | 0 | 400 | 28-04-2026, 14-02-2026, 30-07-2026, …, 26-08-2025, 10-09-2025 |
+| signup_date | str | 0 | 400 | 2026-04-28, 2026-02-14, 2026-07-30, …, 2025-08-26, 2025-09-10 |
 
 ### `experiment_assignment.csv`
 
 - **Rows / columns:** 42,000 / 3
 - **Exact repeated rows:** 0 extra rows
 - **Suspicious values / observations:**
-  - assigned_at formats: DD-MM-YYYY: 42,000
+  - assigned_at formats: YYYY-MM-DD: 42,000
 
 | Column | Inferred pandas type | Nulls | Distinct non-null | Distinct values / examples |
 |---|---:|---:|---:|---|
 | customer_id | str | 0 | 42,000 | C000000, C000001, C000002, …, C041998, C041999 |
 | experiment_group | str | 0 | 2 | control, free_delivery |
-| assigned_at | str | 0 | 1 | 28-09-2026 |
+| assigned_at | str | 0 | 1 | 2026-09-28 |
 
 ### `orders.csv`
 
@@ -81,7 +81,7 @@ For CSVs, pandas types are inferred on read; null counts are reported without dr
   - Missing values: {'promo_code': 280899, 'delivered_minutes': 18921}
   - Exact repeated rows after first occurrence: 1,133
   - Repeated order_id: 3,702 key groups, 3,702 extra rows (not removed)
-  - created_at formats: ISO-8601 UTC timestamp: 102,224; DD-MM-YYYY HH.MM: 238,025
+  - created_at formats: ISO-8601 UTC timestamp: 102,224; YYYY-MM-DD HH:MM:SS: 238,025
   - Non-canonical city spellings/values: ['BLR', 'Bangalore', 'Bombay', 'Gurgaon', 'Hyd', 'bengaluru ', 'gurugram', 'hyderabad ', 'mumbai']
   - Rows with timestamps ending in Z: 102,224; timestamps are mixed with non-Z formats
   - Rows with REFUNDED status: 10,128
@@ -96,12 +96,12 @@ For CSVs, pandas types are inferred on read; null counts are reported without dr
 | store_id | str | 0 | 28 | SGUR06, SMUM04, SBEN04, …, SHYD01, SHYD04 |
 | rider_id | str | 0 | 240 | RGUR039, RMUM037, RBEN045, …, RHYD047, RGUR042 |
 | city | str | 0 | 13 | Gurugram, mumbai, Bengaluru, …, gurugram, BLR |
-| created_at | str | 0 | 207,449 | 2026-08-24T13:17:47Z, 10-11-2026 18.02, 22-09-2026 7.25, …, 2026-08-21T08:19:48Z, 30-08-2026 12.11 |
+| created_at | str | 0 | 333,070 | 2026-08-24T13:17:47Z, 2026-11-10 18:02:19, 2026-09-22 07:25:16, …, 2026-10-13 22:27:04, 2026-08-30 12:11:41 |
 | source_system | str | 0 | 2 | legacy_pos, app |
 | status | str | 0 | 3 | DELIVERED, REFUNDED, CANCELLED |
 | gmv | float64 | 0 | 105,242 | 675.72, 491.49, 953.03, …, -236.75, 859.51 |
 | discount | float64 | 0 | 5,120 | 0.0, 66.98, 37.76, …, 21.82, 29.33 |
-| delivery_fee | int64 | 0 | 3 | 15, 25, 0 |
+| delivery_fee | float64 | 0 | 3 | 15.0, 25.0, 0.0 |
 | promo_code | str | 280,899 | 2 | SAVE15, NIGHT15 |
 | promised_minutes | int64 | 0 | 2 | 10, 15 |
 | delivered_minutes | float64 | 18,921 | 24 | 13.0, 9.0, 10.0, …, 26.0, 27.0 |

@@ -21,6 +21,8 @@ PRIMARY_KEYS = {
 }
 DATE_PATTERNS = [
     ("ISO-8601 UTC timestamp", re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")),
+    ("YYYY-MM-DD HH:MM:SS", re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")),
+    ("YYYY-MM-DD", re.compile(r"^\d{4}-\d{2}-\d{2}$")),
     ("DD-MM-YYYY HH.MM", re.compile(r"^\d{2}-\d{2}-\d{4}\s+\d{1,2}\.\d{2}$")),
     ("DD-MM-YYYY", re.compile(r"^\d{2}-\d{2}-\d{4}$")),
 ]
