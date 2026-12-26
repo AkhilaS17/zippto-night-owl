@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from src.unit_economics import RAW_DIR, build_economics
+from src.unit_economics import REPORT_PATH, RAW_DIR, build_economics, write_report
 
 
 @pytest.fixture(scope="module")
@@ -41,3 +41,11 @@ def test_three_order_examples_recalculate_from_cost_sheet(result):
         assert row.margin_after_refunds == pytest.approx(
             expected_before_refunds - row.refund_amount
         )
+
+
+def test_report_includes_pre_store_margin_and_break_even(result):
+    write_report(result)
+    report = REPORT_PATH.read_text(encoding="utf-8")
+    assert "Night margin before store cost and break-even" in report
+    assert "Average night contribution before the fixed store cost" in report
+    assert "whole orders to break even" in report

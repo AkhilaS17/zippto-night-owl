@@ -1,6 +1,7 @@
 """Calculate and report order-level unit economics from the cleaned data."""
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -344,6 +345,26 @@ def markdown_table(frame: pd.DataFrame) -> str:
 def write_report(result: EconomicsResult) -> None:
     audit = result.audit
     summary = result.summary
+    night_orders = result.orders.loc[
+        result.orders["since_launch"] & result.orders["is_night"]
+    ]
+    night_margin_before_store = float(night_orders["core_margin"].mean())
+    night_margin_before_store_after_refunds = float(
+        (night_orders["core_margin"] - night_orders["refund_amount"]).mean()
+    )
+    store_night_cost = float(
+        result.cost_sheet["night_store_cost_per_store_per_night_inr"]
+    )
+
+    def break_even_orders(order_margin: float) -> str:
+        if order_margin <= 0:
+            return "not attainable at a non-positive pre-store margin"
+        exact = store_night_cost / order_margin
+        return (
+            f"{exact:,.2f} orders by calculation; "
+            f"{math.ceil(exact):,} whole orders to break even"
+        )
+
     night_main = float(
         summary.loc[summary["period"].eq("Night"), "margin_per_order_no_refunds"].iloc[0]
     )
@@ -397,6 +418,15 @@ def write_report(result: EconomicsResult) -> None:
                 f"₹{audit['allocated_store_cost']:,.2f} is allocated to active "
                 f"store-nights; ₹{audit['empty_store_night_cost']:,.2f} is retained "
                 "for empty store-nights."
+            ),
+            "## Night margin before store cost and break-even",
+            (
+                f"Average night contribution before the fixed store cost is "
+                f"₹{night_margin_before_store:,.2f} per order before refunds and "
+                f"₹{night_margin_before_store_after_refunds:,.2f} after refunds. "
+                f"At ₹{store_night_cost:,.2f} per store-night, break-even requires "
+                f"{break_even_orders(night_margin_before_store)} before refunds; "
+                f"with the refund sensitivity, {break_even_orders(night_margin_before_store_after_refunds)}."
             ),
             "## Night and day contribution margin",
             (
