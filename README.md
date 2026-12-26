@@ -58,6 +58,11 @@ Useful generated files:
 - [Full PDF report and CFO memo](reports/report.pdf)
 - [CFO memo PDF](reports/cfo_memo.pdf)
 
+## Published links
+
+- Live dashboard: [Zippto Night Owl on Streamlit](https://zippto-night-owl-8gg2v65mskynprvuabssyw.streamlit.app/)
+- Full report and CFO memo: [View report.pdf on GitHub](https://github.com/AkhilaS17/zippto-night-owl/blob/main/reports/report.pdf)
+
 ## Run the dashboard
 
 From the project root:
