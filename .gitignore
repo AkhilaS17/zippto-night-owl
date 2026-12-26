@@ -8,3 +8,5 @@ __pycache__/
 .streamlit/secrets.toml
 data/processed/*
 !data/processed/.gitkeep
+!data/processed/experiment_dashboard_metrics.csv
+!data/processed/experiment_dashboard_weekly.csv

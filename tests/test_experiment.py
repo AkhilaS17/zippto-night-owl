@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from src.experiment import analyze_experiment
+from src.experiment import analyze_experiment, build_report
 
 
 @pytest.fixture(scope="module")
@@ -53,3 +53,5 @@ def test_weekly_novelty_intervals_are_present(result):
     assert result.weekly["lift_ci_low_pct"].le(
         result.weekly["lift_ci_high_pct"]
     ).all()
+    report = build_report(result)
+    assert "fell from about 36.6% to 0%, verified from the data" in report

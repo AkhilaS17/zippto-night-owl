@@ -113,6 +113,8 @@ Weekly night-order lift is calculated per assigned customer; each bootstrap repl
 | 2026-11-09 | 0.0880 | 0.0819 | 0.0061 | 7.47% | -0.43% | 16.14% |
 | 2026-11-16 | 0.0842 | 0.0843 | -0.0000 | -0.03% | -7.27% | 7.66% |
 
+Weekly night-order lift fell from about 36.6% to 0%, verified from the data (2026-09-28 to 2026-11-16; last observed estimate -0.03%).
+
 Lift trend slope: -4.26 percentage points per week; customer-bootstrap 95% CI [-5.50, -3.05]. The weekly free-vs-control night-order lift has a negative customer-bootstrap trend whose 95% interval is below zero; this is evidence the relative lift fades over the observed weeks.
 
 ## Limitations and assumptions

@@ -14,6 +14,9 @@ else:
 
 
 REPORT_PATH = ROOT / "reports" / "experiment.md"
+PROCESSED_DIR = ROOT / "data" / "processed"
+DASHBOARD_METRICS_PATH = PROCESSED_DIR / "experiment_dashboard_metrics.csv"
+DASHBOARD_WEEKLY_PATH = PROCESSED_DIR / "experiment_dashboard_weekly.csv"
 FREE_GROUP = "free_delivery"
 CONTROL_GROUP = "control"
 EXPECTED_NIGHT_FEES = {FREE_GROUP: 0.0, CONTROL_GROUP: 25.0}
@@ -882,6 +885,15 @@ def build_report(result: ExperimentResult) -> str:
             "below zero; there is no clear statistical evidence that the relative lift fades "
             "over the observed weeks."
         )
+    first_week = result.weekly.iloc[0]
+    last_week = result.weekly.iloc[-1]
+    rounded_last_lift = int(round(float(last_week["lift_pct"])))
+    weekly_lift_summary = (
+        f"Weekly night-order lift fell from about {first_week['lift_pct']:.1f}% "
+        f"to {rounded_last_lift}%, verified from the data "
+        f"({first_week['week_start']} to {last_week['week_start']}; "
+        f"last observed estimate {last_week['lift_pct']:.2f}%)."
+    )
     shift_effect = result.shift.loc[
         result.shift["metric"].eq(
             "Change in day orders per assigned user from pre-launch"
@@ -998,6 +1010,7 @@ def build_report(result: ExperimentResult) -> str:
             "## Weekly novelty",
             "Weekly night-order lift is calculated per assigned customer; each bootstrap replicate resamples customers, not orders.",
             markdown_table(weekly_report),
+            weekly_lift_summary,
             (
                 f"Lift trend slope: {result.novelty['lift_slope_pct_points_per_week']:.2f} "
                 "percentage points per week; customer-bootstrap 95% CI "
@@ -1024,10 +1037,19 @@ def write_report(result: ExperimentResult) -> None:
     REPORT_PATH.write_text(build_report(result), encoding="utf-8")
 
 
+def write_dashboard_summaries(result: ExperimentResult) -> None:
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    result.metrics.to_csv(DASHBOARD_METRICS_PATH, index=False)
+    result.weekly.to_csv(DASHBOARD_WEEKLY_PATH, index=False)
+
+
 def main() -> None:
     result = analyze_experiment()
     write_report(result)
+    write_dashboard_summaries(result)
     print(f"Wrote {REPORT_PATH.relative_to(ROOT)}")
+    print(f"Wrote {DASHBOARD_METRICS_PATH.relative_to(ROOT)}")
+    print(f"Wrote {DASHBOARD_WEEKLY_PATH.relative_to(ROOT)}")
     print(f"Assigned users: {result.audit['assigned_users']:,}")
     print(
         f"Night orders: {result.audit['night_orders']:,}; "
