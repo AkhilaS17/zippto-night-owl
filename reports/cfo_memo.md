@@ -12,15 +12,15 @@
 
 ### City scenario and break-even (all figures are estimates)
 
-| City | Stores | Estimated margin: main / refunds | Break-even orders/store-night: main / refunds | City orders/night: main / refunds |
-| --- | --- | --- | --- | --- |
-| Bengaluru | 4 | ₹75,430.20 / ₹-55,432.54 | 38 / 48 | 152 / 192 |
-| Gurugram | 4 | ₹-226,502.28 / ₹-291,420.55 | 38 / 49 | 152 / 196 |
-| Hyderabad | 4 | ₹-210,871.10 / ₹-258,489.78 | 37 / 44 | 148 / 176 |
-| Mumbai | 4 | ₹-6,085.75 / ₹-117,197.14 | 38 / 48 | 152 / 192 |
+| City | Stores | Estimated margin: main / refunds | Estimated orders/store-night | Break-even orders/store-night: main / refunds | City orders/night: main / refunds |
+| --- | --- | --- | --- | --- | --- |
+| Bengaluru | 4 | ₹75,430.20 / ₹-55,432.54 | 42.64 | 38 / 48 | 152 / 192 |
+| Gurugram | 4 | ₹-226,502.28 / ₹-291,420.55 | 21.10 | 38 / 49 | 152 / 196 |
+| Hyderabad | 4 | ₹-210,871.10 / ₹-258,489.78 | 21.47 | 37 / 44 | 148 / 176 |
+| Mumbai | 4 | ₹-6,085.75 / ₹-117,197.14 | 36.70 | 38 / 48 | 152 / 192 |
 
-Each city has its full fixed cost included in the projection; the four-city total is ₹2,060,800.00. Break-even is calculated from paid-control contribution per night order and cost-sheet fixed cost. The first number is before refunds; the second includes linked refunds. The scenario projects observed control behavior to all assigned users; it is not a forecast guarantee.
+Each city has its full fixed cost included in the projection; the four-city total is ₹2,060,800.00. Break-even is calculated from paid-control contribution per night order and cost-sheet fixed cost. Estimated orders/store-night project paid-control demand to all assigned users. The first number is before refunds; the second includes linked refunds. The scenario projects observed control behavior to all assigned users; it is not a forecast guarantee.
 
 **Novelty and risk:** Weekly night-order lift fell from 36.57% to -0.03%; slope -4.26 percentage points/week (95% CI [-5.50, -3.05]). Signup timing was imbalanced; the post-launch evidence spans only the observed weeks; and group-level allocation of fixed costs affects accounting attribution. Conversion did not show a clear lift.
 
-**Conditions:** Set a fixed trial end date before restarting. At that date, continue a city only if its realized night contribution after linked refunds, including the full fixed store cost, is at least zero and its store-nights meet the refund-sensitive break-even orders above. Otherwise pause that city. Do not restart free delivery as part of the trial.
+**Conditions:** Set a fixed trial end date before restarting. At that date, continue a city only if its realized night contribution after linked refunds, including the full fixed store cost, is at least zero and its observed orders/store-night meet or exceed the refund-sensitive break-even in the city table. Otherwise pause that city. Do not restart free delivery as part of the trial.

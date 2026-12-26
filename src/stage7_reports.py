@@ -16,6 +16,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     KeepInFrame,
     Paragraph,
+    PageBreak,
     SimpleDocTemplate,
     Spacer,
     Table,
@@ -275,7 +276,12 @@ def city_control_estimates(economics) -> pd.DataFrame:
         .nunique()
         .rename("night_stores")
     )
-    observed = observed.join(store_counts)
+    city_store_night_counts = (
+        economics.store_nights.groupby("city")
+        .size()
+        .rename("city_store_night_count")
+    )
+    observed = observed.join(store_counts).join(city_store_night_counts)
     store_night_cost = float(
         economics.cost_sheet["night_store_cost_per_store_per_night_inr"]
     )
@@ -293,6 +299,9 @@ def city_control_estimates(economics) -> pd.DataFrame:
         observed["break_even_per_store_night_refunds"] * observed["night_stores"]
     )
     result = scenario.join(observed)
+    result["estimated_orders_per_store_night"] = (
+        result["estimated_night_orders"] / result["city_store_night_count"]
+    )
     return result.reset_index()
 
 
@@ -308,6 +317,9 @@ def city_estimate_markdown(city_estimates: pd.DataFrame) -> str:
                 "Night stores": f"{int(row.night_stores):,}",
                 "Paid-control orders observed": f"{int(row.control_night_orders):,}",
                 "Projected night orders": fmt_number(row.estimated_night_orders, 1),
+                "Estimated orders/store-night": fmt_number(
+                    row.estimated_orders_per_store_night, 2
+                ),
                 "Full fixed cost": money(row.night_store_cost),
                 "Control core margin/order": money(
                     row.control_margin_before_store_per_order
@@ -406,8 +418,9 @@ def build_report(
                 f"Break-even orders use the control group's average core margin per "
                 f"night order and the cost-sheet fixed charge of {money(store_night_cost)} "
                 "per store-night. The refund-sensitive break-even uses control core "
-                "margin after linked refunds. City totals are per night across that "
-                "city's night-enabled stores."
+                "margin after linked refunds. Estimated orders/store-night are "
+                "projected orders divided by all city store-nights in the cost "
+                "calendar. City targets are per night across that city's night-enabled stores."
             ),
         ]
     )
@@ -708,6 +721,9 @@ def build_memo(
                     f"{money(row.estimated_night_margin)} / "
                     f"{money(row.estimated_night_margin_after_refunds)}"
                 ),
+                "Estimated orders/store-night": fmt_number(
+                    row.estimated_orders_per_store_night, 2
+                ),
                 "Break-even orders/store-night: main / refunds": (
                     f"{show_break_even(row.break_even_per_store_night_main)} / "
                     f"{show_break_even(row.break_even_per_store_night_refunds)}"
@@ -769,6 +785,8 @@ def build_memo(
                 f"Each city has its full fixed cost included in the projection; the "
                 f"four-city total is {fixed_cost}. Break-even is calculated from "
                 "paid-control contribution per night order and cost-sheet fixed cost. "
+                "Estimated orders/store-night project paid-control demand to all "
+                "assigned users. "
                 "The first number is before refunds; the second includes linked refunds. "
                 "The scenario projects observed control behavior to all assigned users; "
                 "it is not a forecast guarantee."
@@ -786,9 +804,9 @@ def build_memo(
                 "**Conditions:** Set a fixed trial end date before restarting. At "
                 "that date, continue a city only if its realized night contribution "
                 "after linked refunds, including the full fixed store cost, is at "
-                "least zero and its store-nights meet the refund-sensitive break-even "
-                "orders above. Otherwise pause that city. Do not restart free delivery "
-                "as part of the trial."
+                "least zero and its observed orders/store-night meet or exceed the "
+                "refund-sensitive break-even in the city table. Otherwise pause that "
+                "city. Do not restart free delivery as part of the trial."
             ),
         ]
     ) + "\n"
@@ -1076,6 +1094,48 @@ def export_pdf(text: str, path: Path, memo: bool = False) -> int:
     return pages
 
 
+def export_combined_pdf(report: str, memo: str, path: Path) -> int:
+    register_fonts()
+    _, page_height = A4
+    margin = 26
+    document = SimpleDocTemplate(
+        str(path),
+        pagesize=A4,
+        rightMargin=margin,
+        leftMargin=margin,
+        topMargin=margin,
+        bottomMargin=margin + 4,
+        title="Zippto Night Owl Report and CFO Memo",
+        author="Zippto Night Owl",
+    )
+    report_story = markdown_flowables(
+        report,
+        document.width,
+        pdf_styles(),
+    )
+    memo_story = markdown_flowables(
+        memo,
+        document.width,
+        pdf_styles(memo=True),
+    )
+    story = report_story + [
+        PageBreak(),
+        KeepInFrame(
+            document.width,
+            page_height - document.topMargin - document.bottomMargin,
+            memo_story,
+            mode="shrink",
+            hAlign="LEFT",
+            vAlign="TOP",
+        ),
+    ]
+    document.build(story, onFirstPage=on_page, onLaterPages=on_page)
+    pages = pdf_page_count(path)
+    if pages < 2:
+        raise AssertionError("Combined report PDF must include report and memo pages")
+    return pages
+
+
 def generate() -> tuple[str, str, int, int]:
     cleaning = clean_orders()
     validate_cleaned_orders(cleaning)
@@ -1099,7 +1159,7 @@ def generate() -> tuple[str, str, int, int]:
     memo = build_memo(economics, experiment, city_estimates)
     REPORT_PATH.write_text(report, encoding="utf-8")
     MEMO_PATH.write_text(memo, encoding="utf-8")
-    report_pages = export_pdf(report, REPORT_PDF_PATH)
+    report_pages = export_combined_pdf(report, memo, REPORT_PDF_PATH)
     memo_pages = export_pdf(memo, MEMO_PDF_PATH, memo=True)
     return report, memo, report_pages, memo_pages
 

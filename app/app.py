@@ -14,7 +14,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.dashboard import (  # noqa: E402
-    KPI_CHECK_NAMES,
     KPI_NAMES,
     break_even_orders,
     control_city_scenario,
@@ -311,8 +310,8 @@ with overview_tab:
         fig.add_trace(
             go.Scatter(
                 x=weekly["week_start"],
-                y=weekly["gmv"],
-                name="GMV",
+                y=weekly["gmv"] / 10_000_000,
+                name="Gross GMV",
                 mode="lines+markers",
                 line={"color": "#60A5FA"},
             ),
@@ -325,11 +324,19 @@ with overview_tab:
             line_color=COLORS["accent"],
             annotation_text="Launch",
         )
-        fig.update_yaxes(title_text="Orders", row=1, col=1)
-        fig.update_yaxes(title_text="GMV (₹)", row=2, col=1)
+        fig.update_yaxes(title_text="Orders", row=1, col=1, rangemode="tozero")
+        fig.update_yaxes(
+            title_text="Gross GMV (₹ crore)",
+            row=2,
+            col=1,
+            rangemode="tozero",
+        )
         chart_layout(fig, "Weekly delivered orders and gross GMV")
         st.plotly_chart(fig, width="stretch")
-        st.caption("Weeks start Monday. The dashed line marks the 28 September 2026 launch.")
+        st.caption(
+            "Weeks start Monday; GMV is shown in crore rupees. Both axes start at zero. "
+            "The dashed line marks the 28 September 2026 launch."
+        )
 
     left, right = st.columns(2)
     with left:
@@ -381,31 +388,6 @@ with overview_tab:
             chart_layout(fig, f"Average contribution margin per order — {selected_period}", "Margin per order (₹)")
             st.plotly_chart(fig, width="stretch")
         st.caption("Main cost-sheet margin for matching delivered orders; refunds are not deducted.")
-
-    with st.expander("KPI validation details"):
-        st.markdown("Selected period and sidebar filters: pandas vs independent DuckDB")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "KPI": name,
-                        "Value": display_kpi_value(name, pandas_values[name]),
-                        "Pandas vs DuckDB": current_checks.loc[
-                            current_checks["KPI"].eq(name), "Match"
-                        ].iloc[0],
-                    }
-                    for name in KPI_CHECK_NAMES
-                ]
-            ),
-            hide_index=True,
-            width="stretch",
-        )
-        st.markdown("Unfiltered since-launch dashboard values vs Stage 4 SQL answers")
-        st.dataframe(
-            formatted_checks(baseline_checks, "Stage 4 SQL answer"),
-            hide_index=True,
-            width="stretch",
-        )
 
 with economics_tab:
     st.subheader("Night unit economics")

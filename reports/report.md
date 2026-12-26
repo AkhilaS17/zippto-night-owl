@@ -56,16 +56,16 @@ Night margin before fixed store cost is ₹48.71 per order before refunds. At �
 
 The following is an **estimate**, not an observed result: each city's paid-control night orders, core margin, and refunds per control user are projected to all assigned users in that city. The full fixed cost for every night-enabled store and every post-launch night is then subtracted. The projection covers the observed post-launch window.
 
-| City | Night stores | Paid-control orders observed | Projected night orders | Full fixed cost | Control core margin/order | Break-even/store-night (main; refunds) | Estimated total night margin (main) | Estimated total night margin (after refunds) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Bengaluru | 4 | 4,731 | 9,552.4 | ₹515,200.00 | ₹61.83 | 38; 48 | ₹75,430.20 | ₹-55,432.54 |
-| Gurugram | 4 | 2,385 | 4,726.7 | ₹515,200.00 | ₹61.08 | 38; 49 | ₹-226,502.28 | ₹-291,420.55 |
-| Hyderabad | 4 | 2,406 | 4,809.4 | ₹515,200.00 | ₹63.28 | 37; 44 | ₹-210,871.10 | ₹-258,489.78 |
-| Mumbai | 4 | 4,067 | 8,220.5 | ₹515,200.00 | ₹61.93 | 38; 48 | ₹-6,085.75 | ₹-117,197.14 |
+| City | Night stores | Paid-control orders observed | Projected night orders | Estimated orders/store-night | Full fixed cost | Control core margin/order | Break-even/store-night (main; refunds) | Estimated total night margin (main) | Estimated total night margin (after refunds) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Bengaluru | 4 | 4,731 | 9,552.4 | 42.64 | ₹515,200.00 | ₹61.83 | 38; 48 | ₹75,430.20 | ₹-55,432.54 |
+| Gurugram | 4 | 2,385 | 4,726.7 | 21.10 | ₹515,200.00 | ₹61.08 | 38; 49 | ₹-226,502.28 | ₹-291,420.55 |
+| Hyderabad | 4 | 2,406 | 4,809.4 | 21.47 | ₹515,200.00 | ₹63.28 | 37; 44 | ₹-210,871.10 | ₹-258,489.78 |
+| Mumbai | 4 | 4,067 | 8,220.5 | 36.70 | ₹515,200.00 | ₹61.93 | 38; 48 | ₹-6,085.75 | ₹-117,197.14 |
 
 Across cities, the estimated paid-control night margin is ₹-368,028.92 before refunds and ₹-722,540.01 after refunds. The main estimate is not negative in every city: Bengaluru is positive before refunds, but its refund sensitivity is negative. All four cities are negative after refunds.
 
-Break-even orders use the control group's average core margin per night order and the cost-sheet fixed charge of ₹2,300.00 per store-night. The refund-sensitive break-even uses control core margin after linked refunds. City totals are per night across that city's night-enabled stores.
+Break-even orders use the control group's average core margin per night order and the cost-sheet fixed charge of ₹2,300.00 per store-night. The refund-sensitive break-even uses control core margin after linked refunds. Estimated orders/store-night are projected orders divided by all city store-nights in the cost calendar. City targets are per night across that city's night-enabled stores.
 
 ## The 12 business questions
 
