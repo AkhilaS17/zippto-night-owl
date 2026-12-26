@@ -17,7 +17,16 @@ def test_dashboard_tabs_filters_empty_states_and_reset():
         "Data Quality",
     ]
     assert len(app.get("plotly_chart")) >= 8
-    assert any("All six unfiltered dashboard KPIs match" in item.value for item in app.success)
+    assert app.selectbox(key="filter_period").value == "Since launch"
+    assert app.selectbox(key="filter_period").options == [
+        "Since launch",
+        "All 16 weeks",
+    ]
+    assert any("All seven unfiltered since-launch measures match" in item.value for item in app.success)
+
+    app.selectbox(key="filter_period").set_value("All 16 weeks").run()
+    assert not app.exception
+    assert app.selectbox(key="filter_period").value == "All 16 weeks"
 
     filter_keys = [
         "filter_city",
@@ -36,3 +45,4 @@ def test_dashboard_tabs_filters_empty_states_and_reset():
     app.button(key="reset_filters").click().run()
     assert not app.exception
     assert all(widget.value for widget in app.multiselect)
+    assert app.selectbox(key="filter_period").value == "Since launch"

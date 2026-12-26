@@ -26,6 +26,13 @@ def test_full_store_night_cost_reconciles(result):
         assert result.audit["allocated_store_cost"] == expected_total
 
 
+def test_prelaunch_night_orders_have_no_store_cost(result):
+    prelaunch_night = result.orders.loc[
+        ~result.orders["since_launch"] & result.orders["is_night"]
+    ]
+    assert prelaunch_night["night_store_cost_share"].eq(0).all()
+
+
 def test_three_order_examples_recalculate_from_cost_sheet(result):
     margin_rate = result.cost_sheet["gross_margin_on_goods"]
     packaging = result.cost_sheet["packaging_cost_per_order"]

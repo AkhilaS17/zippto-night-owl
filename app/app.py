@@ -14,8 +14,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.dashboard import (  # noqa: E402
+    KPI_CHECK_NAMES,
     KPI_NAMES,
     break_even_orders,
+    control_city_scenario,
     duckdb_kpis,
     filter_orders,
     load_dashboard_data,
@@ -94,7 +96,7 @@ def display_kpi_value(name: str, value: float) -> str:
         return "—"
     if name == "Orders":
         return indian_grouping(value, decimals=0)
-    if name in ("GMV", "AOV"):
+    if name in ("GMV", "Net GMV", "AOV"):
         return inr(value)
     if name == "Margin per order":
         return signed_inr(value)
@@ -179,15 +181,23 @@ city_options = sorted(orders["city"].dropna().unique().tolist())
 hour_options = ["00-04", "04-12", "12-17", "17-22", "22-24"]
 week_options = sorted(orders["week_start"].astype(str).unique().tolist())
 group_options = sorted(orders["experiment_group"].dropna().unique().tolist())
+period_options = ["Since launch", "All 16 weeks"]
 
 st.sidebar.title("Filters")
 if st.sidebar.button("Reset filters", key="reset_filters", width="stretch"):
+    st.session_state["filter_period"] = "Since launch"
     st.session_state["filter_city"] = city_options
     st.session_state["filter_hour_band"] = hour_options
     st.session_state["filter_week"] = week_options
     st.session_state["filter_experiment_group"] = group_options
     st.rerun()
 
+selected_period = st.sidebar.selectbox(
+    "Period",
+    period_options,
+    index=0,
+    key="filter_period",
+)
 selected_cities = sidebar_multiselect("City", city_options, "filter_city")
 selected_hours = sidebar_multiselect(
     "Hour band", hour_options, "filter_hour_band"
@@ -204,18 +214,26 @@ filtered_orders = filter_orders(
     selected_hours,
     selected_weeks,
     selected_groups,
+    selected_period,
 )
 pandas_values = pandas_kpis(filtered_orders)
 duckdb_values = duckdb_kpis(filtered_orders)
 current_checks = make_kpi_checks(pandas_values, duckdb_values, "Filtered DuckDB")
-baseline_values = pandas_kpis(orders)
+baseline_orders = filter_orders(
+    orders,
+    city_options,
+    hour_options,
+    week_options,
+    group_options,
+    "Since launch",
+)
+baseline_values = pandas_kpis(baseline_orders)
 answer_values = sql_answer_kpis(data.sql_answers)
 baseline_checks = make_kpi_checks(baseline_values, answer_values, "Stage 4 SQL answer")
 
 st.title("Zippto Night Owl")
-night_scope = filtered_orders.loc[
-    filtered_orders["since_launch"] & filtered_orders["is_night"]
-]
+st.caption(f"Period: {selected_period}. KPIs and order-based charts use this period and the selected sidebar filters.")
+night_scope = filtered_orders.loc[filtered_orders["is_night"]]
 if night_scope.empty:
     st.info("No night orders match the current filters.")
 else:
@@ -233,12 +251,12 @@ if filtered_orders.empty:
     st.info("No rows match the selected filters. Use Reset filters to restore all data.")
 
 kpi_notes = {
-    "Orders": "All cleaned delivered orders",
-    "GMV": "Since launch; refunds deducted (net)",
-    "AOV": "Since launch; gross GMV",
-    "Margin per order": "Since launch; main cost-sheet result",
-    "Repeat rate": "Night customers with 2+ orders",
-    "On-time %": "Since launch; delivered ≤ promised",
+    "Orders": f"Cleaned delivered orders; {selected_period}",
+    "GMV": "Gross GMV; net shown below",
+    "AOV": "Gross GMV ÷ selected orders",
+    "Margin per order": f"Main cost-sheet result; {selected_period}",
+    "Repeat rate": f"Night customers with 2+ orders; {selected_period}",
+    "On-time %": f"Delivered ≤ promised; {selected_period}",
 }
 kpi_columns = st.columns(6)
 for column, name in zip(kpi_columns, KPI_NAMES):
@@ -251,6 +269,12 @@ for column, name in zip(kpi_columns, KPI_NAMES):
         kpi_notes[name],
         color,
     )
+st.caption(
+    f"Net GMV (gross GMV less linked refunds; {selected_period}): "
+    f"{inr(pandas_values['Net GMV'])}"
+    if np.isfinite(pandas_values["Net GMV"])
+    else f"Net GMV (gross GMV less linked refunds; {selected_period}): —"
+)
 
 overview_tab, economics_tab, experiment_tab, drilldown_tab, quality_tab = st.tabs(
     ["Overview", "Unit Economics", "Experiment", "Drill-down", "Data Quality"]
@@ -308,14 +332,13 @@ with overview_tab:
         st.caption("Weeks start Monday. The dashed line marks the 28 September 2026 launch.")
 
     left, right = st.columns(2)
-    since_launch = filtered_orders.loc[filtered_orders["since_launch"]]
     with left:
         st.subheader("Night vs day orders")
-        if since_launch.empty:
-            st.info("No since-launch orders match the current filters.")
+        if filtered_orders.empty:
+            st.info("No orders match the current filters.")
         else:
             comparison = (
-                since_launch.assign(period=np.where(since_launch["is_night"], "Night", "Day"))
+                filtered_orders.assign(period=np.where(filtered_orders["is_night"], "Night", "Day"))
                 .groupby("period", as_index=False)
                 .size()
                 .rename(columns={"size": "orders"})
@@ -329,14 +352,14 @@ with overview_tab:
                     textposition="outside",
                 )
             )
-            chart_layout(fig, "Delivered orders since launch", "Orders")
+            chart_layout(fig, f"Delivered orders — {selected_period}", "Orders")
             st.plotly_chart(fig, width="stretch")
-        st.caption("Counts use the cleaned delivered-order table.")
+        st.caption("Counts use the cleaned delivered-order table and current sidebar filters.")
 
     with right:
         st.subheader("Night vs day margin")
         period_margin = (
-            since_launch.assign(period=np.where(since_launch["is_night"], "Night", "Day"))
+            filtered_orders.assign(period=np.where(filtered_orders["is_night"], "Night", "Day"))
             .groupby("period")["margin_before_refunds"]
             .mean()
             .reindex(["Night", "Day"])
@@ -355,11 +378,12 @@ with overview_tab:
                 )
             )
             fig.add_hline(y=0, line_color=COLORS["muted"])
-            chart_layout(fig, "Average contribution margin per order", "Margin per order (₹)")
+            chart_layout(fig, f"Average contribution margin per order — {selected_period}", "Margin per order (₹)")
             st.plotly_chart(fig, width="stretch")
-        st.caption("Main cost-sheet margin per delivered order; refunds are not deducted.")
+        st.caption("Main cost-sheet margin for matching delivered orders; refunds are not deducted.")
 
     with st.expander("KPI validation details"):
+        st.markdown("Selected period and sidebar filters: pandas vs independent DuckDB")
         st.dataframe(
             pd.DataFrame(
                 [
@@ -370,18 +394,22 @@ with overview_tab:
                             current_checks["KPI"].eq(name), "Match"
                         ].iloc[0],
                     }
-                    for name in KPI_NAMES
+                    for name in KPI_CHECK_NAMES
                 ]
             ),
+            hide_index=True,
+            width="stretch",
+        )
+        st.markdown("Unfiltered since-launch dashboard values vs Stage 4 SQL answers")
+        st.dataframe(
+            formatted_checks(baseline_checks, "Stage 4 SQL answer"),
             hide_index=True,
             width="stretch",
         )
 
 with economics_tab:
     st.subheader("Night unit economics")
-    night_orders = filtered_orders.loc[
-        filtered_orders["since_launch"] & filtered_orders["is_night"]
-    ]
+    night_orders = filtered_orders.loc[filtered_orders["is_night"]]
     unit_columns = st.columns(4)
     if night_orders.empty:
         for column, label in zip(
@@ -431,16 +459,16 @@ with economics_tab:
 
         st.caption(
             "Break-even uses the selected night orders' average contribution before fixed "
-            "store cost. Store cost per order uses the selected orders' allocated shares."
+            f"store cost. Store cost per order uses the selected orders' allocated shares; "
+            f"period: {selected_period}."
         )
 
     st.subheader("Contribution margin waterfall")
-    since_launch = filtered_orders.loc[filtered_orders["since_launch"]]
-    if since_launch.empty:
-        st.info("No since-launch orders match the current filters.")
+    if filtered_orders.empty:
+        st.info("No orders match the current filters.")
     else:
         waterfall = margin_waterfall_values(
-            since_launch,
+            filtered_orders,
             data.economics.cost_sheet,
         )
         steps = list(waterfall)
@@ -459,19 +487,21 @@ with economics_tab:
                 textposition="outside",
             )
         )
-        chart_layout(fig, "From GMV to contribution margin", "₹")
+        chart_layout(fig, f"From GMV to contribution margin — {selected_period}", "₹")
         st.plotly_chart(fig, width="stretch")
-        st.caption("Uses the supplied margin rate, delivery fees, rider and packaging costs, and allocated store cost.")
+        st.caption(
+            "Uses the supplied margin rate, delivery fees, rider, packaging and allocated "
+            f"store costs for {selected_period} and the selected sidebar filters."
+        )
 
     st.subheader("Margin by hour band and city")
-    since_launch = filtered_orders.loc[filtered_orders["since_launch"]]
     left, right = st.columns(2)
     for column, dimension, title in (
         (left, "hour_band", "Margin by hour band"),
         (right, "city", "Margin by city"),
     ):
         with column:
-            grouped = since_launch.groupby(dimension)["margin_before_refunds"].mean()
+            grouped = filtered_orders.groupby(dimension)["margin_before_refunds"].mean()
             if grouped.empty:
                 st.info(f"No {dimension.replace('_', ' ')} margin data.")
             else:
@@ -486,70 +516,92 @@ with economics_tab:
                     )
                 )
                 fig.add_hline(y=0, line_color=COLORS["muted"])
-                chart_layout(fig, title, "Average margin per order (₹)")
+                chart_layout(fig, f"{title} — {selected_period}", "Average margin per order (₹)")
                 st.plotly_chart(fig, width="stretch")
             st.caption("Signed values are green for profit and red for loss.")
 
     st.subheader("Estimated city night margin if everyone behaved like control")
-    scenario = data.control_scenario.copy()
-    estimate_fig = go.Figure(
-        go.Bar(
-            x=scenario["city"],
-            y=scenario["estimated_night_margin"],
-            marker_color=[
-                signed_color(value) for value in scenario["estimated_night_margin"]
-            ],
-            text=[
-                signed_inr(value) for value in scenario["estimated_night_margin"]
-            ],
-            textposition="inside",
-            customdata=np.column_stack(
-                [
-                    scenario["estimated_night_orders"],
-                    scenario["night_store_cost"],
-                    scenario["estimated_night_margin_after_refunds"],
-                ]
-            ),
-            hovertemplate=(
-                "%{x}<br>Estimated margin: ₹%{y:,.2f}"
-                "<br>Estimated night orders: %{customdata[0]:,.1f}"
-                "<br>Full fixed store cost: ₹%{customdata[1]:,.2f}"
-                "<br>Estimated margin after refunds: ₹%{customdata[2]:,.2f}<extra></extra>"
-            ),
-        )
-    )
-    estimate_fig.add_hline(y=0, line_color=COLORS["muted"])
-    chart_layout(estimate_fig, "Estimate: city night contribution margin under control behavior", "Estimated margin (₹)")
-    st.plotly_chart(estimate_fig, width="stretch")
-    estimate_table = scenario[
-        [
-            "city",
-            "control_users",
-            "assigned_users",
-            "estimated_night_orders",
-            "estimated_margin_before_store_cost",
-            "night_store_cost",
-            "estimated_night_margin",
-            "estimated_night_margin_after_refunds",
+    if "control" not in selected_groups:
+        st.info("Select the control experiment group to calculate this estimate.")
+    elif filtered_orders.empty or not filtered_orders["is_night"].any():
+        st.info("No night orders match the current period and sidebar filters.")
+    else:
+        scenario_users = data.assigned_users.loc[
+            data.assigned_users["city"].isin(selected_cities)
+            & data.assigned_users["experiment_group"].isin(selected_groups)
         ]
-    ].rename(
-        columns={
-            "city": "Cleaned city",
-            "control_users": "Control users observed",
-            "assigned_users": "All assigned users",
-            "estimated_night_orders": "Estimated night orders",
-            "estimated_margin_before_store_cost": "Estimated margin before store cost",
-            "night_store_cost": "Full fixed store cost",
-            "estimated_night_margin": "Estimated night margin",
-            "estimated_night_margin_after_refunds": "Estimated margin after refunds",
-        }
-    )
-    st.dataframe(estimate_table, hide_index=True, width="stretch")
-    st.caption(
-        "Estimate: for each cleaned city, the control group's night orders, core margin, "
-        "and refunds per assigned user are projected to all assigned users; the full city "
-        "store-night cost is then subtracted. This is not a measured outcome."
-    )
+        scenario_store_nights = data.economics.store_nights.loc[
+            data.economics.store_nights["city"].isin(selected_cities)
+            & data.economics.store_nights["week_start"].astype(str).isin(selected_weeks)
+        ]
+        scenario = control_city_scenario(
+            filtered_orders,
+            scenario_users,
+            scenario_store_nights,
+        )
+        estimate_fig = go.Figure(
+            go.Bar(
+                x=scenario["city"],
+                y=scenario["estimated_night_margin"],
+                marker_color=[
+                    signed_color(value) for value in scenario["estimated_night_margin"]
+                ],
+                text=[
+                    signed_inr(value) for value in scenario["estimated_night_margin"]
+                ],
+                textposition="inside",
+                customdata=np.column_stack(
+                    [
+                        scenario["estimated_night_orders"],
+                        scenario["night_store_cost"],
+                        scenario["estimated_night_margin_after_refunds"],
+                    ]
+                ),
+                hovertemplate=(
+                    "%{x}<br>Estimated margin: ₹%{y:,.2f}"
+                    "<br>Estimated night orders: %{customdata[0]:,.1f}"
+                    "<br>Fixed store cost: ₹%{customdata[1]:,.2f}"
+                    "<br>Estimated margin after refunds: ₹%{customdata[2]:,.2f}<extra></extra>"
+                ),
+            )
+        )
+        estimate_fig.add_hline(y=0, line_color=COLORS["muted"])
+        chart_layout(
+            estimate_fig,
+            f"Estimate: city night margin under control behavior — {selected_period}",
+            "Estimated margin (₹)",
+        )
+        st.plotly_chart(estimate_fig, width="stretch")
+        estimate_table = scenario[
+            [
+                "city",
+                "control_users",
+                "assigned_users",
+                "estimated_night_orders",
+                "estimated_margin_before_store_cost",
+                "night_store_cost",
+                "estimated_night_margin",
+                "estimated_night_margin_after_refunds",
+            ]
+        ].rename(
+            columns={
+                "city": "Cleaned city",
+                "control_users": "Control users observed",
+                "assigned_users": "Selected assigned users",
+                "estimated_night_orders": "Estimated night orders",
+                "estimated_margin_before_store_cost": "Estimated margin before store cost",
+                "night_store_cost": "Full fixed store cost",
+                "estimated_night_margin": "Estimated night margin",
+                "estimated_night_margin_after_refunds": "Estimated margin after refunds",
+            }
+        )
+        st.dataframe(estimate_table, hide_index=True, width="stretch")
+        st.caption(
+            "Estimate: control-group night orders, core margin and refunds per selected "
+            "assigned user are projected to users in the selected city/group cohort. The "
+            "full fixed cost for selected store-nights is subtracted; hour-band filters "
+            "apply to observed outcomes, not the fixed store cost. This is not measured."
+        )
 
 with experiment_tab:
     st.subheader("Total contribution margin per assigned user")
@@ -735,18 +787,18 @@ with quality_tab:
         "were converted to IST. Raw input files are read-only."
     )
 
-    st.subheader("Unfiltered KPI match against the Stage 4 SQL answers")
+    st.subheader("Unfiltered since-launch KPI match against the Stage 4 SQL answers")
     baseline_display = formatted_checks(baseline_checks, "Stage 4 SQL answer")
     st.dataframe(baseline_display, hide_index=True, width="stretch")
     if baseline_checks["Match"].eq("FAIL").any():
-        st.error("At least one unfiltered dashboard KPI does not match the SQL answer.")
+        st.error("At least one of seven unfiltered since-launch measures does not match the SQL answer.")
     else:
-        st.success("All six unfiltered dashboard KPIs match their SQL-answer definitions.")
+        st.success("All seven unfiltered since-launch measures match their SQL-answer definitions.")
 
     st.subheader("Current filters: pandas vs independent DuckDB calculation")
     current_display = formatted_checks(current_checks, "Filtered DuckDB")
     st.dataframe(current_display, hide_index=True, width="stretch")
     if current_checks["Match"].eq("FAIL").any():
-        st.error("At least one filtered dashboard KPI does not match DuckDB.")
+        st.error("At least one of seven current-filter measures does not match DuckDB.")
     else:
-        st.success("All six current-filter KPIs match the independent DuckDB calculation.")
+        st.success("All seven current-filter measures match the independent DuckDB calculation.")

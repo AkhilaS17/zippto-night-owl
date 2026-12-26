@@ -34,7 +34,7 @@ class DashboardData:
     economics: EconomicsResult
     experiment: ExperimentResult
     sql_answers: dict[int, pd.DataFrame]
-    control_scenario: pd.DataFrame
+    assigned_users: pd.DataFrame
 
 
 @dataclass
@@ -51,6 +51,7 @@ KPI_NAMES = [
     "Repeat rate",
     "On-time %",
 ]
+KPI_CHECK_NAMES = [*KPI_NAMES, "Net GMV"]
 
 
 def filter_orders(
@@ -59,7 +60,10 @@ def filter_orders(
     hour_bands: list[str],
     weeks: list[str],
     experiment_groups: list[str],
+    period: str = "All 16 weeks",
 ) -> pd.DataFrame:
+    if period not in ("Since launch", "All 16 weeks"):
+        raise ValueError(f"Unknown dashboard period: {period}")
     week_values = orders["week_start"].astype(str)
     mask = (
         orders["city"].isin(cities)
@@ -67,12 +71,13 @@ def filter_orders(
         & week_values.isin(weeks)
         & orders["experiment_group"].isin(experiment_groups)
     )
+    if period == "Since launch":
+        mask &= orders["since_launch"]
     return orders.loc[mask].copy()
 
 
 def pandas_kpis(orders: pd.DataFrame) -> dict[str, float]:
-    since_launch = orders.loc[orders["since_launch"]]
-    night = since_launch.loc[since_launch["is_night"]]
+    night = orders.loc[orders["is_night"]]
     night_customer_counts = night.groupby("customer_id").size()
     repeat_rate = (
         100.0 * night_customer_counts.ge(2).mean()
@@ -81,22 +86,27 @@ def pandas_kpis(orders: pd.DataFrame) -> dict[str, float]:
     )
     return {
         "Orders": float(len(orders)),
-        "GMV": float((since_launch["gmv"] - since_launch["refund_amount"]).sum()),
-        "AOV": float(since_launch["gmv"].mean()) if not since_launch.empty else np.nan,
+        "GMV": float(orders["gmv"].sum()),
+        "Net GMV": float((orders["gmv"] - orders["refund_amount"]).sum()),
+        "AOV": (
+            float(orders["gmv"].sum() / len(orders))
+            if not orders.empty
+            else np.nan
+        ),
         "Margin per order": (
-            float(since_launch["margin_before_refunds"].mean())
-            if not since_launch.empty
+            float(orders["margin_before_refunds"].mean())
+            if not orders.empty
             else np.nan
         ),
         "Repeat rate": float(repeat_rate),
         "On-time %": (
             100.0
             * float(
-                since_launch["delivered_minutes"]
-                .le(since_launch["promised_minutes"])
+                orders["delivered_minutes"]
+                .le(orders["promised_minutes"])
                 .mean()
             )
-            if not since_launch.empty
+            if not orders.empty
             else np.nan
         ),
     }
@@ -108,24 +118,20 @@ def duckdb_kpis(orders: pd.DataFrame) -> dict[str, float]:
         connection.register("dashboard_orders", orders)
         result = connection.execute(
             """
-            WITH since_launch AS (
-                SELECT *
-                FROM dashboard_orders
-                WHERE since_launch
-            ),
-            night_customer_counts AS (
+            WITH night_customer_counts AS (
                 SELECT customer_id, COUNT(*) AS night_orders
-                FROM since_launch
+                FROM dashboard_orders
                 WHERE is_night
                 GROUP BY customer_id
             )
             SELECT
                 (SELECT COUNT(*) FROM dashboard_orders) AS orders,
+                COALESCE((SELECT SUM(gmv) FROM dashboard_orders), 0.0) AS gmv,
                 COALESCE(
-                    (SELECT SUM(gmv - refund_amount) FROM since_launch), 0.0
+                    (SELECT SUM(gmv - refund_amount) FROM dashboard_orders), 0.0
                 ) AS net_gmv,
-                (SELECT AVG(gmv) FROM since_launch) AS aov,
-                (SELECT AVG(margin_before_refunds) FROM since_launch) AS margin_per_order,
+                (SELECT SUM(gmv) / NULLIF(COUNT(*), 0) FROM dashboard_orders) AS aov,
+                (SELECT AVG(margin_before_refunds) FROM dashboard_orders) AS margin_per_order,
                 (
                     SELECT 100.0 * COUNT(*) FILTER (WHERE night_orders >= 2)
                         / NULLIF(COUNT(*), 0)
@@ -135,7 +141,7 @@ def duckdb_kpis(orders: pd.DataFrame) -> dict[str, float]:
                     SELECT 100.0 * COUNT(*) FILTER (
                         WHERE delivered_minutes <= promised_minutes
                     ) / NULLIF(COUNT(*), 0)
-                    FROM since_launch
+                    FROM dashboard_orders
                 ) AS on_time
             """
         ).fetchone()
@@ -144,7 +150,18 @@ def duckdb_kpis(orders: pd.DataFrame) -> dict[str, float]:
 
     return {
         name: float(value) if value is not None else np.nan
-        for name, value in zip(KPI_NAMES, result)
+        for name, value in zip(
+            [
+                "Orders",
+                "GMV",
+                "Net GMV",
+                "AOV",
+                "Margin per order",
+                "Repeat rate",
+                "On-time %",
+            ],
+            result,
+        )
     }
 
 
@@ -154,15 +171,15 @@ def sql_answer_kpis(sql_answers: dict[int, pd.DataFrame]) -> dict[str, float]:
     q5 = sql_answers[5]
     q6 = sql_answers[6]
     q8 = sql_answers[8].iloc[0]
-    aov_orders = q4["orders"].sum()
     margin_orders = q6["orders"].sum()
     on_time_orders = q5["orders"].sum()
+    total_orders = float(sql_answers[3].iloc[0]["total_orders"])
+    gross_gmv = float((q4["average_order_value_gmv"] * q4["orders"]).sum())
     return {
-        "Orders": float(sql_answers[1].iloc[0]["delivered_orders"]),
-        "GMV": float(q2["net_gmv"].sum()),
-        "AOV": float(
-            (q4["average_order_value_gmv"] * q4["orders"]).sum() / aov_orders
-        ),
+        "Orders": total_orders,
+        "GMV": gross_gmv,
+        "Net GMV": float(q2["net_gmv"].sum()),
+        "AOV": gross_gmv / total_orders,
         "Margin per order": float(
             (q6["margin_per_order_no_refunds"] * q6["orders"]).sum()
             / margin_orders
@@ -180,7 +197,7 @@ def make_kpi_checks(
     reference: str,
 ) -> pd.DataFrame:
     rows = []
-    for name in KPI_NAMES:
+    for name in KPI_CHECK_NAMES:
         actual_value = actual[name]
         expected_value = expected[name]
         matches = (
@@ -211,7 +228,7 @@ def control_city_scenario(
     if control_by_city.empty or set(all_users_by_city.index) - set(control_by_city.index):
         raise ValueError("A city has no assigned control users for the scenario estimate")
 
-    night_orders = orders.loc[orders["since_launch"] & orders["is_night"]]
+    night_orders = orders.loc[orders["is_night"]]
     control_orders = night_orders.drop(columns=["city"], errors="ignore").merge(
         control[["customer_id", "city"]],
         on="customer_id",
@@ -306,18 +323,13 @@ def load_dashboard_data() -> DashboardData:
     assigned_users["city"] = standardize_city(
         assigned_users["city"].astype(str), "customers.csv"
     )
-    scenario = control_city_scenario(
-        orders,
-        assigned_users[["customer_id", "city", "experiment_group"]],
-        economics.store_nights,
-    )
     return DashboardData(
         orders=orders,
         cleaning_audit=cleaning.audit,
         economics=economics,
         experiment=experiment,
         sql_answers=sql_answers,
-        control_scenario=scenario,
+        assigned_users=assigned_users[["customer_id", "city", "experiment_group"]],
     )
 
 

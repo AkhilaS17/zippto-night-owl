@@ -52,17 +52,80 @@ def test_each_filter_and_empty_selection(sample_orders):
         "weeks": ["2026-09-28", "2026-10-05"],
         "experiment_groups": ["free_delivery", "control", "Not assigned"],
     }
-    assert len(filter_orders(sample_orders, **all_values)) == 4
-    assert len(filter_orders(sample_orders, **{**all_values, "cities": ["Bengaluru"]})) == 2
-    assert len(filter_orders(sample_orders, **{**all_values, "hour_bands": ["12-17"]})) == 1
-    assert len(filter_orders(sample_orders, **{**all_values, "weeks": ["2026-10-05"]})) == 2
+    assert len(filter_orders(sample_orders, **all_values, period="All 16 weeks")) == 4
+    assert len(
+        filter_orders(
+            sample_orders,
+            **{**all_values, "cities": ["Bengaluru"]},
+            period="All 16 weeks",
+        )
+    ) == 2
+    assert len(
+        filter_orders(
+            sample_orders,
+            **{**all_values, "hour_bands": ["12-17"]},
+            period="All 16 weeks",
+        )
+    ) == 1
+    assert len(
+        filter_orders(
+            sample_orders,
+            **{**all_values, "weeks": ["2026-10-05"]},
+            period="All 16 weeks",
+        )
+    ) == 2
     assert len(
         filter_orders(
             sample_orders,
             **{**all_values, "experiment_groups": ["control"]},
+            period="All 16 weeks",
         )
     ) == 1
-    assert filter_orders(sample_orders, **{**all_values, "cities": []}).empty
+    assert filter_orders(
+        sample_orders,
+        **{**all_values, "cities": []},
+        period="All 16 weeks",
+    ).empty
+
+
+def test_period_filter_and_gross_gmv_aov_identity(sample_orders):
+    all_values = {
+        "cities": ["Bengaluru", "Mumbai"],
+        "hour_bands": ["00-04", "12-17", "17-22"],
+        "weeks": ["2026-09-28", "2026-10-05"],
+        "experiment_groups": ["free_delivery", "control", "Not assigned"],
+    }
+    cases = [
+        filter_orders(sample_orders, **all_values, period="All 16 weeks"),
+        filter_orders(sample_orders, **all_values, period="Since launch"),
+        filter_orders(
+            sample_orders,
+            **{**all_values, "cities": ["Bengaluru"], "hour_bands": ["00-04"]},
+            period="All 16 weeks",
+        ),
+        filter_orders(
+            sample_orders,
+            **{**all_values, "weeks": ["2026-10-05"], "experiment_groups": ["control"]},
+            period="Since launch",
+        ),
+    ]
+    assert [len(case) for case in cases[:2]] == [4, 3]
+    for selected in cases:
+        values = pandas_kpis(selected)
+        if values["Orders"]:
+            assert values["GMV"] / values["Orders"] == pytest.approx(values["AOV"])
+
+
+def test_filter_rejects_unknown_period(sample_orders):
+    with pytest.raises(ValueError, match="Unknown dashboard period"):
+        filter_orders(
+            sample_orders,
+            ["Bengaluru"],
+            ["00-04"],
+            ["2026-09-28"],
+            ["free_delivery"],
+            "Last 8 weeks",
+        )
 
 
 def test_filtered_pandas_kpis_match_independent_duckdb(sample_orders):
@@ -88,6 +151,8 @@ def test_filtered_pandas_kpis_match_independent_duckdb(sample_orders):
 def test_empty_selection_has_no_divide_by_zero_results(sample_orders):
     values = pandas_kpis(sample_orders.iloc[0:0])
     assert values["Orders"] == 0
+    assert values["GMV"] == 0
+    assert values["Net GMV"] == 0
     assert np.isnan(values["AOV"])
     assert np.isnan(values["Repeat rate"])
     assert np.isnan(values["On-time %"])
@@ -97,6 +162,7 @@ def test_sql_answers_are_combined_using_their_documented_denominators():
     answers = {
         1: pd.DataFrame({"delivered_orders": [100]}),
         2: pd.DataFrame({"net_gmv": [400.0, 600.0]}),
+        3: pd.DataFrame({"total_orders": [100]}),
         4: pd.DataFrame(
             {
                 "orders": [20, 80],
@@ -115,7 +181,8 @@ def test_sql_answers_are_combined_using_their_documented_denominators():
     values = sql_answer_kpis(answers)
     assert values == {
         "Orders": 100.0,
-        "GMV": 1000.0,
+        "GMV": 18000.0,
+        "Net GMV": 1000.0,
         "AOV": 180.0,
         "Margin per order": 14.0,
         "Repeat rate": 85.0,
