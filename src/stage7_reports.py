@@ -64,7 +64,9 @@ AI_LOG_PATH = ROOT / "AI_LOG.md"
 
 
 def money(value: float) -> str:
-    return f"₹{float(value):,.2f}"
+    numeric = float(value)
+    sign = "−" if numeric < 0 else ""
+    return f"{sign}₹{abs(numeric):,.2f}"
 
 
 def fmt_number(value: float, decimals: int = 2) -> str:
@@ -95,7 +97,12 @@ def markdown_table(frame: pd.DataFrame) -> str:
     def show(value: object) -> str:
         if pd.isna(value):
             return "—"
-        return str(value).replace("|", r"\|").replace("\n", " ")
+        return (
+            str(value)
+            .replace("₹-", "−₹")
+            .replace("|", r"\|")
+            .replace("\n", " ")
+        )
 
     headers = [str(column) for column in frame.columns]
     lines = [
@@ -179,10 +186,20 @@ def formatted_economics_table(frame: pd.DataFrame, index_column: str) -> pd.Data
     ):
         if column in output:
             output[column] = output[column].map(money)
-    columns = [index_column] + [
-        column for column in output.columns if column != index_column
-    ]
-    return output[columns]
+    headings = {
+        "hour_band": "Hour band",
+        "city": "City",
+        "period": "Period",
+        "orders": "Orders",
+        "night_orders": "Night orders",
+        "gmv": "Gross GMV (₹)",
+        "refunds": "Refunds (₹)",
+        "store_cost": "Store cost (₹)",
+        "allocated_store_cost": "Allocated store cost (₹)",
+        "margin_per_order_no_refunds": "Margin/order (₹, before refunds)",
+        "margin_per_order_with_refunds": "Margin/order (₹, after refunds)",
+    }
+    return output.rename(columns=headings)
 
 
 def experiment_balance_table(experiment) -> pd.DataFrame:
@@ -379,11 +396,12 @@ def build_report(
     for number in QUESTIONS:
         sql_path = next(SQL_DIR.glob(f"q{number:02d}_*.sql"))
         query = sql_path.read_text(encoding="utf-8").strip()
+        answer = format_answer(number, sql_answers[number]).replace("₹-", "−₹")
         answer_sections.append(
             "\n\n".join(
                 [
                     f"### Q{number}: {QUESTIONS[number]}",
-                    f"**Answer:** {format_answer(number, sql_answers[number])}",
+                    f"**Answer:** {answer}",
                     f"**Assumption:** {ASSUMPTIONS[number]}",
                     f"**Validation:** {'PASS' if answer_matches[number] else 'FAIL'} (DuckDB vs independent pandas)",
                     f"**Query file:** `{sql_path.relative_to(ROOT)}`",
@@ -392,8 +410,6 @@ def build_report(
             )
         )
 
-    night = economics.summary.loc[economics.summary["period"].eq("Night")].iloc[0]
-    day = economics.summary.loc[economics.summary["period"].eq("Day")].iloc[0]
     full_store_cost = float(economics.audit["total_night_store_cost"])
     store_night_cost = float(
         economics.cost_sheet["night_store_cost_per_store_per_night_inr"]
@@ -471,10 +487,6 @@ def build_report(
     q_nights = int(economics.audit["night_enabled_stores"])
     q_nights_count = int(economics.audit["calendar_nights"])
     empty_store_nights = int(economics.audit["empty_store_nights"])
-    no_refund_margin = float(night["margin_per_order_no_refunds"])
-    with_refund_margin = float(night["margin_per_order_with_refunds"])
-    daily_main = float(day["margin_per_order_no_refunds"])
-    daily_refund = float(day["margin_per_order_with_refunds"])
     post_launch_night_orders = economics.orders.loc[
         economics.orders["since_launch"] & economics.orders["is_night"]
     ]
@@ -507,53 +519,35 @@ def build_report(
     ]
     earlier_test_run = recorded_test_summary(stage6_fields[3])
     corrected_test_run = recorded_test_summary(correction_fields[3])
-    ai_judgment = (
-        f"The AI_LOG's first Stage 6 entry records {earlier_test_run} and says the "
-        "unfiltered KPIs matched Stage 4. The later correction entry records the "
-        f"actual issue: {correction_fields[4]} So the first tests passed while "
-        "order count and the other measures used different time scopes, and GMV "
-        "meant net GMV. Matching the then-current SQL mapping did not catch the "
-        "business-definition error. After correction, the log records "
-        f"{corrected_test_run} and independent checks against the Stage 4 answers. "
-        "This is why AI-generated analysis needs explicit definitions and "
-        "independent expected-value checks, not only passing tests. The log credits "
-        "Claude with planning and initial profiling; this report is regenerated "
-        "from the project data and analysis code."
+    ai_judgment = "\n\n".join(
+        [
+            "### Where AI helped",
+            (
+                "The AI helped write code to clean the orders, calculate margins, "
+                "answer the 12 questions, measure the delivery experiment, build "
+                "the dashboard, and create the reports. The log also credits "
+                "Claude with planning and the first raw-data profile."
+            ),
+            "### How it was checked",
+            (
+                "The log records checks against separate pandas calculations and "
+                f"SQL answers. After the dashboard correction, it records "
+                f"{corrected_test_run} and checks against the Stage 4 SQL answers."
+            ),
+            "### One place AI was wrong",
+            (
+                f"The first dashboard entry records {earlier_test_run}, but its "
+                "checks missed a mistake: the order count covered all 16 weeks "
+                "while other measures covered only the time since launch, and "
+                "net GMV was labeled GMV. The log says the fix used one time "
+                "period and showed gross and net GMV separately."
+            ),
+        ]
     )
 
     return "\n\n".join(
         [
-            "# Zippto Night Owl — Stage 7 Report",
-            (
-                "Generated by `src/stage7_reports.py`; rerun it from the project "
-                "root to recalculate these outputs. The cleaning counts, "
-                "economics, SQL answers, experiment estimates, city scenarios, and "
-                "queries are read or recalculated from project code and source data."
-            ),
-            "## Executive summary",
-            (
-                f"Since launch, the cost-sheet night margin is {money(no_refund_margin)} "
-                f"per delivered order before refunds and {money(with_refund_margin)} "
-                "after linked refunds. Day orders are profitable at "
-                f"{money(daily_main)} per order before refunds and "
-                f"{money(daily_refund)} after refunds. The free-delivery experiment "
-                "increased night orders per assigned user, but lowered total "
-                "contribution margin per assigned user. Recommendation: end free "
-                "night delivery; consider only a time-limited, paid trial in the "
-                "relatively stronger cities, with city-level margin conditions. "
-                "The control-behavior scenario is an estimate, not proof that any "
-                "city is profitable."
-            ),
-            "## Scope and method",
-            (
-                "Orders are cleaned, delivered parent orders. Night means local IST "
-                "hours 00–03; launch begins at 2026-09-28 00:00 IST. Margin follows "
-                "`cost_sheet.json`: gross-margin revenue after discounts, delivery "
-                "fee, rider cost, packaging, and allocated night-store cost. The "
-                "main result does not subtract refunds; a separate sensitivity "
-                "subtracts the full linked refund. Night-store cost covers every "
-                "night-enabled store-night since launch, including empty store-nights."
-            ),
+            "# Zippto Night Owl: Are Late-Night Orders Making Money?",
             "## Data quality",
             markdown_table(data_quality_table(audit)),
             (
@@ -568,6 +562,14 @@ def build_report(
                 f"Night delivered orders since launch: "
                 f"{audit['night_delivered_since_launch']:,} across "
                 f"{audit['nights_with_deliveries_since_launch']:,} delivery nights."
+            ),
+            (
+                "Scope and method: cleaned, delivered parent orders; night means "
+                "local IST hours 00–03. Launch begins at 2026-09-28 00:00 IST. Margin "
+                "follows `cost_sheet.json`; the main result does not subtract "
+                "refunds, and the sensitivity subtracts each linked refund. "
+                "Night-store cost covers every night-enabled store-night since "
+                "launch, including empty store-nights."
             ),
             "## Unit economics",
             (
@@ -591,13 +593,12 @@ def build_report(
             markdown_table(formatted_economics_table(economics.by_city, "city")),
             "### Paid-control city estimates and break-even",
             city_section,
-            "## The 12 business questions",
+            "## The 12 business questions — answer summary",
             (
                 "DuckDB ran each query in `sql/`; pandas independently calculated "
-                "each answer. The summary and each question below show the match."
+                "each answer. The table shows all answers and their match results."
             ),
             markdown_table(answer_summary),
-            "\n\n".join(answer_sections),
             "## Free-delivery experiment",
             (
                 f"The assigned customer is the randomization unit. All "
@@ -677,6 +678,12 @@ def build_report(
             "- Weekly intervals are exploratory and involve multiple week-by-week comparisons.",
             "## AI judgment",
             ai_judgment,
+            "## Appendix — SQL queries",
+            (
+                "Each query below is paired with its answer, assumption, and "
+                "DuckDB-versus-pandas validation."
+            ),
+            "\n\n".join(answer_sections),
         ]
     ) + "\n"
 
@@ -739,7 +746,13 @@ def build_memo(
 
     return "\n\n".join(
         [
-            "# CFO Decision Memo",
+            "# Zippto Night Owl: Are Late-Night Orders Making Money?",
+            (
+                "[Live dashboard](https://zippto-night-owl-8gg2v65mskynprvuabssyw.streamlit.app/) "
+                "· [GitHub repository](https://github.com/AkhilaS17/zippto-night-owl) "
+                "· [Report PDF](https://github.com/AkhilaS17/zippto-night-owl/blob/main/reports/report.pdf)"
+            ),
+            "## CFO Decision Memo",
             (
                 "**Recommendation:** End free night delivery. Keep nights only as a "
                 "time-limited paid trial in Mumbai and Bengaluru; fix or pause "
@@ -832,15 +845,23 @@ def register_fonts() -> None:
 
 def inline_markup(text: str) -> str:
     escaped = html.escape(text, quote=False)
+    escaped = re.sub(
+        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+        lambda match: (
+            f'<link href="{html.escape(match.group(2), quote=True)}" '
+            f'color="#176B72">{match.group(1)}</link>'
+        ),
+        escaped,
+    )
     escaped = re.sub(r"`([^`]+)`", r'<font name="ZipptoCode">\1</font>', escaped)
     escaped = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", escaped)
     return escaped
 
 
-def pdf_styles(memo: bool = False):
+def pdf_styles():
     styles = getSampleStyleSheet()
-    scale = 0.88 if memo else 1.0
+    scale = 1.0
     body = ParagraphStyle(
         "ZipptoBody",
         parent=styles["BodyText"],
@@ -861,6 +882,7 @@ def pdf_styles(memo: bool = False):
             textColor=colors.HexColor("#10233F"),
             spaceBefore=1,
             spaceAfter=7 * scale,
+            keepWithNext=True,
         ),
         "h2": ParagraphStyle(
             "ZipptoH2",
@@ -871,6 +893,7 @@ def pdf_styles(memo: bool = False):
             textColor=colors.HexColor("#163B62"),
             spaceBefore=7 * scale,
             spaceAfter=4 * scale,
+            keepWithNext=True,
         ),
         "h3": ParagraphStyle(
             "ZipptoH3",
@@ -881,20 +904,21 @@ def pdf_styles(memo: bool = False):
             textColor=colors.HexColor("#176B72"),
             spaceBefore=5 * scale,
             spaceAfter=3 * scale,
+            keepWithNext=True,
         ),
         "table": ParagraphStyle(
             "ZipptoTable",
             parent=body,
-            fontSize=6.8 * scale,
-            leading=8.2 * scale,
+            fontSize=7 * scale,
+            leading=8.5 * scale,
             spaceAfter=0,
         ),
         "table_header": ParagraphStyle(
             "ZipptoTableHeader",
             parent=body,
             fontName="ZipptoSans-Bold",
-            fontSize=6.8 * scale,
-            leading=8.2 * scale,
+            fontSize=7.2 * scale,
+            leading=8.8 * scale,
             textColor=colors.white,
             spaceAfter=0,
         ),
@@ -1062,7 +1086,7 @@ def on_page(canvas, document) -> None:
 
 def export_pdf(text: str, path: Path, memo: bool = False) -> int:
     register_fonts()
-    styles = pdf_styles(memo=memo)
+    styles = pdf_styles()
     page_width, page_height = A4
     margin = 26 if memo else 36
     document = SimpleDocTemplate(
@@ -1072,7 +1096,9 @@ def export_pdf(text: str, path: Path, memo: bool = False) -> int:
         leftMargin=margin,
         topMargin=margin,
         bottomMargin=margin + (12 if not memo else 4),
-        title=path.stem.replace("_", " ").title(),
+        title="Zippto Night Owl: Are Late-Night Orders Making Money?"
+        if memo
+        else path.stem.replace("_", " ").title(),
         author="Zippto Night Owl",
     )
     story = markdown_flowables(text, page_width - 2 * margin, styles)
@@ -1105,7 +1131,7 @@ def export_combined_pdf(report: str, memo: str, path: Path) -> int:
         leftMargin=margin,
         topMargin=margin,
         bottomMargin=margin + 4,
-        title="Zippto Night Owl Report and CFO Memo",
+        title="Zippto Night Owl: Are Late-Night Orders Making Money?",
         author="Zippto Night Owl",
     )
     report_story = markdown_flowables(
@@ -1116,10 +1142,9 @@ def export_combined_pdf(report: str, memo: str, path: Path) -> int:
     memo_story = markdown_flowables(
         memo,
         document.width,
-        pdf_styles(memo=True),
+        pdf_styles(),
     )
-    story = report_story + [
-        PageBreak(),
+    story = [
         KeepInFrame(
             document.width,
             page_height - document.topMargin - document.bottomMargin,
@@ -1128,6 +1153,8 @@ def export_combined_pdf(report: str, memo: str, path: Path) -> int:
             hAlign="LEFT",
             vAlign="TOP",
         ),
+        PageBreak(),
+        *report_story,
     ]
     document.build(story, onFirstPage=on_page, onLaterPages=on_page)
     pages = pdf_page_count(path)
